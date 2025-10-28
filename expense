@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel Expense Tracker</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configure Tailwind to use the Inter font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8; /* Light blue background */
+        }
+        /* Custom scrollbar styling */
+        #expenseList::-webkit-scrollbar {
+            width: 8px;
+        }
+        #expenseList::-webkit-scrollbar-thumb {
+            background-color: #94a3b8; /* Slate-400 */
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex items-center justify-center">
+
+    <!-- Main Application Container -->
+    <div class="w-full max-w-xl bg-white rounded-2xl shadow-2xl p-6 md:p-8 transition-all duration-300">
+        <h1 class="text-3xl font-extrabold text-teal-700 mb-4 text-center">
+            Business Travel Expenses
+        </h1>
+
+        <!-- Summary and Export Section (New Feature) -->
+        <div class="flex flex-col sm:flex-row justify-between items-center bg-teal-50 p-4 rounded-xl shadow-md mb-6 border-l-4 border-teal-400">
+            <div class="mb-3 sm:mb-0">
+                <p class="text-sm font-medium text-gray-600">Total Claimable Expenses</p>
+                <!-- Grand Total Display -->
+                <div id="grandTotal" class="text-3xl font-extrabold text-teal-700">
+                    $0.00
+                </div>
+            </div>
+            <!-- Export Button (New Feature) -->
+            <button
+                id="exportButton"
+                onclick="exportDataToClipboard()"
+                class="w-full sm:w-auto bg-teal-600 hover:bg-teal-700 text-white font-semibold py-3 px-4 rounded-lg shadow-lg shadow-teal-300 transition duration-150 ease-in-out transform active:scale-95 text-sm"
+            >
+                Copy Data for Finance
+            </button>
+        </div>
+        <!-- End Summary and Export Section -->
+
+        <!-- New Expense Input Form -->
+        <div class="bg-gray-50 p-4 rounded-xl shadow-inner mb-6">
+            <h2 class="text-lg font-semibold text-gray-700 mb-3 border-b pb-2">New Expense</h2>
+
+            <!-- Input Fields -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                <div>
+                    <label for="expenseDate" class="block text-xs font-medium text-gray-500 mb-1">Date</label>
+                    <input type="date" id="expenseDate" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500">
+                </div>
+                <div>
+                    <label for="expenseCategory" class="block text-xs font-medium text-gray-500 mb-1">Category</label>
+                    <select id="expenseCategory" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 bg-white">
+                        <option value="Breakfast">Breakfast</option>
+                        <option value="Lunch">Lunch</option>
+                        <option value="Dinner">Dinner</option>
+                        <option value="Transport">Transport</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                <div>
+                    <label for="expenseDescription" class="block text-xs font-medium text-gray-500 mb-1">Description</label>
+                    <input type="text" id="expenseDescription" placeholder="e.g., Taxi to client, Client dinner" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500">
+                </div>
+                <div>
+                    <label for="expenseAmount" class="block text-xs font-medium text-gray-500 mb-1">Amount ($)</label>
+                    <input type="number" step="0.01" id="expenseAmount" placeholder="0.00" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500">
+                </div>
+            </div>
+
+            <!-- Receipt "Photo" Placeholder Note -->
+            <div class="mb-4">
+                <label for="receiptNote" class="block text-xs font-medium text-gray-500 mb-1">Receipt Note/Link</label>
+                <input type="text" id="receiptNote" placeholder="e.g., Photo taken on phone, Link to digital receipt" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500">
+            </div>
+
+            <!-- Add Button -->
+            <button
+                id="addExpenseButton"
+                onclick="addExpense()"
+                class="w-full bg-teal-600 hover:bg-teal-700 text-white font-semibold py-3 rounded-lg shadow-lg shadow-teal-300 transition duration-150 ease-in-out transform hover:scale-[1.005] active:scale-95 disabled:opacity-50"
+            >
+                Log Expense
+            </button>
+        </div>
+
+        <!-- Expense List Container (Scrollable) -->
+        <div id="expenseList" class="space-y-4 max-h-[500px] overflow-y-auto pr-2">
+            <!-- Expenses grouped by date will be rendered here by JavaScript -->
+            <div id="loadingIndicator" class="text-center py-8 text-gray-500">
+                Loading expenses...
+            </div>
+        </div>
+
+        <!-- Message/Error Box -->
+        <div id="messageBox" class="mt-6 p-3 text-center text-sm rounded-lg hidden"></div>
+
+        <div id="userDisplay" class="mt-6 pt-4 border-t border-gray-100 text-xs text-gray-400 text-center">
+            <!-- User ID will be displayed here -->
+        </div>
+    </div>
+
+    <!-- Firebase Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL VARIABLES (Provided by Canvas Environment) ---
+        let db, auth, userId, appId;
+        let currentExpenses = []; // Variable to store expenses for export and total calculation
+
+        // Utility to display messages
+        function showMessage(text, isError = false) {
+            const messageBox = document.getElementById('messageBox');
+            messageBox.textContent = text;
+            messageBox.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-green-100', 'text-green-700');
+            messageBox.classList.add(isError ? 'bg-red-100' : 'bg-green-100', isError ? 'text-red-700' : 'text-green-700');
+            messageBox.classList.remove('hidden');
+            setTimeout(() => {
+                messageBox.classList.add('hidden');
+            }, 3000);
+        }
+
+        // --- CORE FIREBASE INITIALIZATION AND AUTHENTICATION ---
+        async function initializeFirebase() {
+            try {
+                setLogLevel('Debug');
+
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+                appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+                if (Object.keys(firebaseConfig).length === 0) {
+                    throw new Error("Firebase configuration not found. Cannot initialize Firestore.");
+                }
+
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Set default date to today
+                document.getElementById('expenseDate').valueAsDate = new Date();
+
+                const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        document.getElementById('userDisplay').textContent = `User ID: ${userId}`;
+                        listenForExpenses();
+                    } else {
+                        userId = crypto.randomUUID();
+                        document.getElementById('userDisplay').textContent = `Anon ID: ${userId} (Data isolated)`;
+                        listenForExpenses();
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase Initialization or Auth Error:", error);
+                showMessage("Failed to connect to the database. Check console for details.", true);
+                document.getElementById('loadingIndicator').textContent = "Failed to load expenses.";
+            }
+        }
+
+        // --- FIRESTORE DATA FUNCTIONS ---
+
+        // Get the collection reference path (Private Data)
+        function getExpensesCollectionRef() {
+            // Path: /artifacts/{appId}/users/{userId}/travelExpenses
+            return collection(db, 'artifacts', appId, 'users', userId, 'travelExpenses');
+        }
+
+        // Listen for real-time expense updates
+        function listenForExpenses() {
+            if (!db || !userId) {
+                console.log("DB or UserID not ready, skipping listenForExpenses.");
+                return;
+            }
+
+            const expensesRef = getExpensesCollectionRef();
+            const expensesQuery = query(expensesRef);
+
+            onSnapshot(expensesQuery, (snapshot) => {
+                const expenses = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                }));
+                window.renderExpenses(expenses);
+            }, (error) => {
+                console.error("Error fetching documents:", error);
+                showMessage("Failed to sync expenses in real-time.", true);
+            });
+        }
+
+        // Add a new expense
+        window.addExpense = async () => {
+            const dateInput = document.getElementById('expenseDate');
+            const categoryInput = document.getElementById('expenseCategory');
+            const descriptionInput = document.getElementById('expenseDescription');
+            const amountInput = document.getElementById('expenseAmount');
+            const receiptInput = document.getElementById('receiptNote');
+
+            const date = dateInput.value;
+            const category = categoryInput.value;
+            const description = descriptionInput.value.trim();
+            const amount = parseFloat(amountInput.value);
+            const receiptNote = receiptInput.value.trim();
+
+            if (!date || !description || isNaN(amount) || amount <= 0) {
+                showMessage("Please ensure date, description, and a valid amount are entered.", true);
+                return;
+            }
+
+            if (!db || !userId) {
+                showMessage("Database connection not ready. Please wait.", true);
+                return;
+            }
+
+            try {
+                await addDoc(getExpensesCollectionRef(), {
+                    date: date, // YYYY-MM-DD string
+                    category: category,
+                    description: description,
+                    amount: amount,
+                    receiptNote: receiptNote,
+                    timestamp: Date.now() // For internal sorting
+                });
+
+                // Clear fields except the date for quick subsequent entry
+                categoryInput.value = 'Breakfast';
+                descriptionInput.value = '';
+                amountInput.value = '';
+                receiptInput.value = '';
+
+                showMessage("Expense logged successfully!");
+            } catch (e) {
+                console.error("Error adding expense: ", e);
+                showMessage("Error logging expense.", true);
+            }
+        };
+
+        // Delete an expense
+        window.deleteExpense = async (id) => {
+            if (!db || !userId) {
+                showMessage("Database connection not ready. Please wait.", true);
+                return;
+            }
+
+            try {
+                const expenseRef = doc(getExpensesCollectionRef(), id);
+                await deleteDoc(expenseRef);
+                showMessage("Expense deleted.");
+            } catch (e) {
+                console.error("Error deleting expense: ", e);
+                showMessage("Error deleting expense.", true);
+            }
+        };
+
+
+        // --- UTILITY FORMATTERS ---
+
+        const dateFormatter = new Intl.DateTimeFormat('en-US', {
+            weekday: 'short', year: 'numeric', month: 'short', day: 'numeric'
+        });
+
+        const currencyFormatter = new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: 'USD',
+        });
+
+
+        // --- EXPORT FUNCTIONALITY (New) ---
+
+        window.exportDataToClipboard = () => {
+            if (currentExpenses.length === 0) {
+                showMessage("No expenses to export.", true);
+                return;
+            }
+
+            const headers = ["Date", "Category", "Description", "Amount", "Receipt Note"];
+            // Sort chronologically for CSV output (ascending by date)
+            const sortedExpenses = [...currentExpenses].sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            // Map data to CSV rows
+            const csvRows = sortedExpenses.map(exp => {
+                // Escape quotes if description/note contains them, and surround fields with quotes
+                const escape = (str) => `"${String(str).replace(/"/g, '""')}"`;
+
+                return [
+                    escape(exp.date),
+                    escape(exp.category),
+                    escape(exp.description),
+                    escape(exp.amount.toFixed(2)), // Format amount to 2 decimal places
+                    escape(exp.receiptNote || 'N/A')
+                ].join(',');
+            });
+
+            const csvContent = [
+                headers.join(','), // Header row
+                ...csvRows          // Data rows
+            ].join('\n');
+
+            // Copy to clipboard logic
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(csvContent)
+                    .then(() => {
+                        showMessage(`Successfully copied ${currentExpenses.length} expenses to clipboard!`);
+                    })
+                    .catch(err => {
+                        console.error('Error copying to clipboard:', err);
+                        showMessage('Failed to copy to clipboard. Check console for error.', true);
+                    });
+            } else {
+                // Fallback using execCommand
+                const textarea = document.createElement('textarea');
+                textarea.value = csvContent;
+                textarea.style.position = 'fixed';
+                document.body.appendChild(textarea);
+                textarea.select();
+                try {
+                    document.execCommand('copy');
+                    showMessage(`Successfully copied ${currentExpenses.length} expenses to clipboard (Fallback).`);
+                } catch (err) {
+                    console.error('Fallback copy failed:', err);
+                    showMessage('Failed to copy data. Clipboard API not available.', true);
+                }
+                document.body.removeChild(textarea);
+            }
+        };
+
+        // --- UI RENDERING FUNCTIONS ---
+
+        // Function to render the list of expenses, grouped by date
+        window.renderExpenses = (expenses) => {
+            // 1. Store the expenses globally
+            currentExpenses = expenses;
+
+            const expenseList = document.getElementById('expenseList');
+            const grandTotalElement = document.getElementById('grandTotal');
+            const loadingIndicator = document.getElementById('loadingIndicator');
+
+            if (loadingIndicator) loadingIndicator.classList.add('hidden');
+
+            // Calculate Grand Total (New Feature)
+            const grandTotal = expenses.reduce((sum, exp) => sum + exp.amount, 0);
+            grandTotalElement.textContent = currencyFormatter.format(grandTotal);
+
+            if (expenses.length === 0) {
+                expenseList.innerHTML = `
+                    <p class="text-center text-gray-400 py-8 border-dashed border-2 border-gray-200 rounded-xl">
+                        No expenses logged yet. Start logging your trip!
+                    </p>
+                `;
+                return;
+            }
+
+            // Group expenses by date (date is stored as YYYY-MM-DD string)
+            const groupedExpenses = expenses.reduce((groups, expense) => {
+                const date = expense.date;
+                if (!groups[date]) {
+                    groups[date] = [];
+                }
+                groups[date].push(expense);
+                return groups;
+            }, {});
+
+            // Sort dates descending (newest trips first)
+            const sortedDates = Object.keys(groupedExpenses).sort().reverse();
+
+            let html = '';
+
+            sortedDates.forEach(dateString => {
+                // Sort daily expenses by timestamp (order of entry)
+                const dailyExpenses = groupedExpenses[dateString].sort((a, b) => a.timestamp - b.timestamp);
+                const dailyTotal = dailyExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+                const formattedDate = dateFormatter.format(new Date(dateString + 'T00:00:00')); // Use T00:00:00 to avoid timezone issues
+
+                // Start of Date Group Header
+                html += `
+                    <div class="bg-teal-100/50 rounded-lg p-3 mb-2 sticky top-0 z-10 shadow-sm">
+                        <div class="flex justify-between items-center">
+                            <h3 class="text-base font-bold text-teal-800">${formattedDate}</h3>
+                            <span class="text-lg font-extrabold text-teal-900">${currencyFormatter.format(dailyTotal)}</span>
+                        </div>
+                    </div>
+                `;
+
+                // List individual expenses for the date
+                dailyExpenses.forEach(exp => {
+                    let icon;
+                    let colorClass;
+                    switch (exp.category) {
+                        case 'Breakfast': icon = '☕'; colorClass = 'text-orange-600'; break;
+                        case 'Lunch': icon = '🍔'; colorClass = 'text-yellow-600'; break;
+                        case 'Dinner': icon = '🥩'; colorClass = 'text-red-600'; break;
+                        case 'Transport': icon = '🚗'; colorClass = 'text-blue-600'; break;
+                        default: icon = '📄'; colorClass = 'text-gray-600';
+                    }
+
+                    html += `
+                        <div class="flex items-center bg-white p-3 rounded-xl shadow-md border-l-4 border-gray-200 hover:shadow-lg transition duration-150">
+                            <div class="flex-shrink-0 mr-3 text-2xl">${icon}</div>
+                            <div class="flex-grow min-w-0">
+                                <p class="font-medium text-gray-800">${exp.description}</p>
+                                <p class="text-xs text-gray-500 truncate">${exp.category} | ${exp.receiptNote || 'No Receipt Note'}</p>
+                            </div>
+                            <div class="flex-shrink-0 text-right ml-4">
+                                <span class="font-bold ${colorClass}">${currencyFormatter.format(exp.amount)}</span>
+                                <button
+                                    onclick="deleteExpense('${exp.id}')"
+                                    class="block mt-1 text-xs text-gray-400 hover:text-red-500 transition"
+                                    title="Delete Expense"
+                                >
+                                    Remove
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                });
+            });
+
+            expenseList.innerHTML = html;
+        };
+
+
+        // --- START APPLICATION ---
+        window.onload = initializeFirebase;
+    </script>
+
+</body>
+</html>
